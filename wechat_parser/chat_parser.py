@@ -1,6 +1,7 @@
 """
 聊天结构化解析模块
 功能：将OCR识别结果转换为结构化的聊天数据
+优化：支持发送方识别、消息合并、截断修复
 """
 
 import re
@@ -42,16 +43,11 @@ class ChatParser:
         Args:
             ocr_results: OCR识别结果列表，每个元素包含:
                 - image_path: 图片路径
-                - ocr_results: [{text, bbox, confidence}, ...]
+                - ocr_results: [{text, bbox, confidence, sender?}, ...]
             screen_width: 屏幕宽度（用于判断消息发送方）
 
         Returns:
-            结构化聊天数据: {
-                "title": "窗口标题",
-                "self_name": "我",
-                "other_name": "对方",
-                "messages": [...]
-            }
+            结构化聊天数据
         """
         all_messages = []
         title = None
@@ -70,7 +66,6 @@ class ChatParser:
 
                 # 检测窗口标题（通常在顶部）
                 if title is None and bbox[1] < 100:
-                    # 排除状态栏文字
                     if not self._is_status_bar(text):
                         title = text
                         other_name = text
@@ -93,13 +88,14 @@ class ChatParser:
                     })
                     continue
 
-                # 普通消息：根据位置判断发送方
-                if screen_width:
-                    sender = self._determine_sender(bbox, screen_width)
-                else:
-                    # 自动估算屏幕宽度（假设聊天窗口占60%）
-                    estimated_width = bbox[2] * 1.67
-                    sender = self._determine_sender(bbox, estimated_width)
+                # 获取发送方：优先使用OCR结果中的sender字段
+                sender = item.get("sender")
+                if sender is None:
+                    if screen_width:
+                        sender = self._determine_sender(bbox, screen_width)
+                    else:
+                        estimated_width = bbox[2] * 1.67
+                        sender = self._determine_sender(bbox, estimated_width)
 
                 all_messages.append({
                     "type": "text",
@@ -112,8 +108,11 @@ class ChatParser:
         # 跨帧去重
         unique_messages = self._deduplicate_messages(all_messages)
 
-        # 按Y坐标排序（模拟时间顺序）
-        sorted_messages = self._sort_messages(unique_messages)
+        # 合并截断的消息
+        merged_messages = self._merge_truncated_messages(unique_messages)
+
+        # 按Y坐标排序
+        sorted_messages = self._sort_messages(merged_messages)
 
         return {
             "title": title or "聊天窗口",
@@ -154,7 +153,6 @@ class ChatParser:
             "self" (右侧/自己) 或 "other" (左侧/对方)
         """
         center_x = (bbox[0] + bbox[2]) / 2
-        # 右侧50%为自己的消息
         return "self" if center_x > screen_width * 0.5 else "other"
 
     def _deduplicate_messages(self, messages):
@@ -171,7 +169,6 @@ class ChatParser:
         unique = []
 
         for msg in messages:
-            # 构建唯一键
             key = (
                 msg.get("type"),
                 msg.get("sender"),
@@ -184,9 +181,129 @@ class ChatParser:
 
         return unique
 
+    def _merge_truncated_messages(self, messages, y_threshold=50, time_gap=2.0):
+        """
+        合并截断的消息
+
+        Args:
+            messages: 消息列表
+            y_threshold: Y坐标阈值
+            time_gap: 时间间隔阈值（秒）
+
+        Returns:
+            合并后的消息列表
+        """
+        if not messages:
+            return []
+
+        # 只处理文本消息，保留通知和系统消息
+        text_messages = [m for m in messages if m["type"] == "text"]
+        other_messages = [m for m in messages if m["type"] != "text"]
+
+        if not text_messages:
+            return messages
+
+        # 按Y坐标排序
+        text_messages.sort(key=lambda m: m["bbox"][1] if "bbox" in m else 0)
+
+        merged = []
+        current_group = [text_messages[0]]
+
+        for i in range(1, len(text_messages)):
+            prev = current_group[-1]
+            curr = text_messages[i]
+
+            # 判断是否需要合并
+            should_merge = False
+
+            # 条件1：同一发送方
+            if prev.get("sender") == curr.get("sender"):
+                # 条件2：Y坐标相近
+                prev_y = prev["bbox"][1]
+                curr_y = curr["bbox"][1]
+                if abs(curr_y - prev_y) < y_threshold:
+                    should_merge = True
+
+                # 条件3：文字可能是截断的（前一句的结尾和后一句的开头能拼接）
+                if self._is_truncated(prev["content"], curr["content"]):
+                    should_merge = True
+
+            if should_merge:
+                current_group.append(curr)
+            else:
+                merged.append(self._merge_group(current_group))
+                current_group = [curr]
+
+        # 处理最后一组
+        if current_group:
+            merged.append(self._merge_group(current_group))
+
+        # 合并回完整列表
+        result = other_messages + merged
+        result.sort(key=lambda m: m["bbox"][1] if "bbox" in m else 0)
+
+        return result
+
+    def _is_truncated(self, text1, text2):
+        """
+        判断text2是否是text1的截断延续
+
+        Args:
+            text1: 前一句文字
+            text2: 后一句文字
+
+        Returns:
+            是否是截断
+        """
+        # 如果前一句以不完整的标点结尾，可能是截断
+        incomplete_endings = ['，', '。', '！', '？', '、', '：', '；', ',', '.', '!', '?']
+        if text1 and text1[-1] not in incomplete_endings:
+            # 前一句没有以标点结尾，可能是截断
+            if len(text1) < 20:  # 短句可能是被截断的
+                return True
+
+        # 如果后一句以小写字母或数字开头，可能是截断
+        if text2 and text2[0].islower():
+            return True
+
+        return False
+
+    def _merge_group(self, group):
+        """
+        合并一组消息
+
+        Args:
+            group: 消息组
+
+        Returns:
+            合并后的消息
+        """
+        if len(group) == 1:
+            return group[0]
+
+        # 按X坐标排序
+        sorted_group = sorted(group, key=lambda m: m["bbox"][0])
+
+        # 合并文字
+        merged_text = ''.join(m["content"] for m in sorted_group)
+
+        # 合并边界框
+        x1 = min(m["bbox"][0] for m in sorted_group)
+        y1 = min(m["bbox"][1] for m in sorted_group)
+        x2 = max(m["bbox"][2] for m in sorted_group)
+        y2 = max(m["bbox"][3] for m in sorted_group)
+
+        return {
+            "type": "text",
+            "sender": sorted_group[0].get("sender"),
+            "content": merged_text,
+            "bbox": [x1, y1, x2, y2],
+            "source_frame": sorted_group[0].get("source_frame")
+        }
+
     def _sort_messages(self, messages):
         """
-        按Y坐标排序消息（模拟时间顺序）
+        按Y坐标排序消息
 
         Args:
             messages: 消息列表
@@ -196,7 +313,7 @@ class ChatParser:
         """
         def get_y(msg):
             if "bbox" in msg:
-                return msg["bbox"][1]  # y1坐标
+                return msg["bbox"][1]
             return 0
 
         return sorted(messages, key=get_y)
@@ -256,7 +373,7 @@ class ChatParser:
 
 if __name__ == "__main__":
     # 测试代码
-    print("聊天解析模块已加载")
+    print("聊天解析模块已加载（优化版：支持消息合并和发送方识别）")
     print("使用方法:")
     print('  parser = ChatParser()')
     print('  chat_data = parser.parse(ocr_results, screen_width=1920)')
