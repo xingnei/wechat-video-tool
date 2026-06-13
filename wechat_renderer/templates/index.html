@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>微信聊天渲染器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            background: #1a1a2e;
+            color: #eee;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        header {
+            text-align: center;
+            padding: 30px 0;
+            background: linear-gradient(135deg, #07C160 0%, #05a64e 100%);
+            border-radius: 12px;
+            margin-bottom: 30px;
+        }
+
+        header h1 {
+            font-size: 28px;
+            color: white;
+        }
+
+        header p {
+            color: rgba(255,255,255,0.8);
+            margin-top: 8px;
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 400px 1fr;
+            gap: 30px;
+        }
+
+        .panel {
+            background: #16213e;
+            border-radius: 12px;
+            padding: 24px;
+            border: 1px solid #0f3460;
+        }
+
+        .panel h2 {
+            color: #07C160;
+            font-size: 18px;
+            margin-bottom: 20px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid #0f3460;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            color: #aaa;
+            font-size: 14px;
+        }
+
+        .form-group input,
+        .form-group textarea {
+            width: 100%;
+            padding: 12px;
+            background: #0f3460;
+            border: 1px solid #1a1a4e;
+            border-radius: 8px;
+            color: #eee;
+            font-size: 14px;
+        }
+
+        .form-group textarea {
+            height: 150px;
+            resize: vertical;
+            font-family: monospace;
+        }
+
+        .form-group input:focus,
+        .form-group textarea:focus {
+            outline: none;
+            border-color: #07C160;
+        }
+
+        .btn {
+            display: inline-block;
+            padding: 12px 24px;
+            background: #07C160;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: background 0.2s;
+        }
+
+        .btn:hover {
+            background: #06ad56;
+        }
+
+        .btn-block {
+            display: block;
+            width: 100%;
+        }
+
+        .btn-secondary {
+            background: #0f3460;
+        }
+
+        .btn-secondary:hover {
+            background: #1a4a8a;
+        }
+
+        .preview-area {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 500px;
+        }
+
+        .preview-placeholder {
+            text-align: center;
+            color: #666;
+        }
+
+        .preview-placeholder svg {
+            width: 80px;
+            height: 80px;
+            margin-bottom: 16px;
+            fill: #333;
+        }
+
+        .chat-preview {
+            background: #0a0a1a;
+            border-radius: 12px;
+            padding: 16px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+            width: 100%;
+        }
+
+        .result-image {
+            max-width: 100%;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 40px;
+        }
+
+        .loading.active {
+            display: block;
+        }
+
+        .spinner {
+            border: 4px solid #333;
+            border-top: 4px solid #07C160;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 16px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .steps {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+        }
+
+        .step {
+            flex: 1;
+            padding: 8px;
+            background: #0f3460;
+            border-radius: 6px;
+            text-align: center;
+            font-size: 12px;
+            color: #666;
+        }
+
+        .step.active {
+            background: #07C160;
+            color: white;
+        }
+
+        .alert {
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            display: none;
+        }
+
+        .alert.error {
+            background: #e74c3c;
+            color: white;
+            display: block;
+        }
+
+        .alert.success {
+            background: #27ae60;
+            color: white;
+            display: block;
+        }
+
+        @media (max-width: 900px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>⚡ 微信聊天渲染器</h1>
+            <p>上传聊天数据 → 自定义样式 → 生成精美截图</p>
+        </header>
+
+        <div class="main-content">
+            <div class="panel">
+                <h2>📝 聊天数据</h2>
+
+                <div class="steps">
+                    <div class="step active">1. 输入数据</div>
+                    <div class="step">2. 自定义</div>
+                    <div class="step">3. 生成</div>
+                </div>
+
+                <div id="alert" class="alert"></div>
+
+                <div class="form-group">
+                    <label>上传JSON文件</label>
+                    <input type="file" id="jsonFile" accept=".json">
+                </div>
+
+                <div class="form-group">
+                    <label>或 粘贴JSON数据</label>
+                    <textarea id="jsonInput" placeholder='{"title":"张三","self_name":"我","other_name":"张三","messages":[{"type":"text","sender":"other","content":"在吗？"}]}'></textarea>
+                </div>
+
+                <button class="btn btn-block" onclick="loadData()">加载数据</button>
+
+                <hr style="border-color: #0f3460; margin: 24px 0;">
+
+                <h2>🎨 自定义设置</h2>
+
+                <div class="form-group">
+                    <label>自己昵称</label>
+                    <input type="text" id="selfName" value="我" placeholder="我">
+                </div>
+
+                <div class="form-group">
+                    <label>对方昵称</label>
+                    <input type="text" id="otherName" placeholder="对方昵称">
+                </div>
+
+                <div class="form-group">
+                    <label>自己头像</label>
+                    <input type="file" id="selfAvatar" accept="image/*">
+                </div>
+
+                <div class="form-group">
+                    <label>对方头像</label>
+                    <input type="file" id="otherAvatar" accept="image/*">
+                </div>
+
+                <button class="btn btn-block" onclick="renderChat()" style="margin-top: 20px;">
+                    🚀 生成聊天截图
+                </button>
+            </div>
+
+            <div class="panel">
+                <h2>👁️ 预览</h2>
+
+                <div class="preview-area" id="previewArea">
+                    <div class="preview-placeholder">
+                        <svg viewBox="0 0 24 24">
+                            <path d="M21 6H19V2H7V4H3V22H21V6M7 18H5V16H7V18M7 14H5V12H7V14M7 10H5V8H7V10M17 18H9V16H17V18M17 14H9V12H17V14M17 10H9V8H17V10M15 4H9V2H15V4Z"/>
+                        </svg>
+                        <p>加载数据后在此预览</p>
+                    </div>
+                    <div id="chatPreview" class="chat-preview" style="display: none;"></div>
+                </div>
+
+                <div class="loading" id="loading">
+                    <div class="spinner"></div>
+                    <p>正在渲染...</p>
+                </div>
+
+                <div id="resultArea" style="display: none;">
+                    <h3 style="margin-bottom: 16px; color: #07C160;">✅ 生成结果</h3>
+                    <img id="resultImage" class="result-image" src="" alt="聊天截图">
+                    <div style="margin-top: 16px; text-align: center;">
+                        <a id="downloadLink" class="btn" download>下载图片</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let chatData = null;
+
+        // 加载数据
+        function loadData() {
+            const fileInput = document.getElementById('jsonFile');
+            const jsonInput = document.getElementById('jsonInput').value.trim();
+
+            if (fileInput.files.length > 0) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    try {
+                        chatData = JSON.parse(e.target.result);
+                        displayPreview();
+                    } catch (err) {
+                        showAlert('JSON解析失败: ' + err.message, 'error');
+                    }
+                };
+                reader.readAsText(fileInput.files[0]);
+            } else if (jsonInput) {
+                try {
+                    chatData = JSON.parse(jsonInput);
+                    displayPreview();
+                } catch (err) {
+                    showAlert('JSON解析失败: ' + err.message, 'error');
+                }
+            } else {
+                showAlert('请上传文件或粘贴JSON数据', 'error');
+            }
+        }
+
+        // 显示预览
+        function displayPreview() {
+            if (!chatData) return;
+
+            const preview = document.getElementById('chatPreview');
+            const lines = [];
+
+            lines.push(`标题: ${chatData.title || '聊天窗口'}`);
+            lines.push(`自己: ${chatData.self_name || '我'}`);
+            lines.push(`对方: ${chatData.other_name || '对方'}`);
+            lines.push('─'.repeat(30));
+
+            (chatData.messages || []).forEach(msg => {
+                if (msg.type === 'notice') {
+                    lines.push(`  [${msg.content}]`);
+                } else if (msg.type === 'system') {
+                    lines.push(`  --- ${msg.content} ---`);
+                } else if (msg.type === 'text') {
+                    const prefix = msg.sender === 'self' ? '我:' : '对方:';
+                    lines.push(`${prefix} ${msg.content}`);
+                }
+            });
+
+            preview.textContent = lines.join('\n');
+            preview.style.display = 'block';
+
+            // 更新表单
+            document.getElementById('selfName').value = chatData.self_name || '我';
+            document.getElementById('otherName').value = chatData.other_name || '';
+
+            // 更新步骤
+            document.querySelectorAll('.step')[1].classList.add('active');
+
+            showAlert('数据加载成功！', 'success');
+        }
+
+        // 渲染聊天
+        async function renderChat() {
+            if (!chatData) {
+                showAlert('请先加载数据', 'error');
+                return;
+            }
+
+            // 更新昵称
+            chatData.self_name = document.getElementById('selfName').value || '我';
+            chatData.other_name = document.getElementById('otherName').value || chatData.other_name;
+
+            // 读取头像
+            const selfAvatar = await readFileAsBase64('selfAvatar');
+            const otherAvatar = await readFileAsBase64('otherAvatar');
+
+            // 显示加载
+            document.getElementById('loading').classList.add('active');
+            document.getElementById('resultArea').style.display = 'none';
+
+            try {
+                const response = await fetch('/api/render', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        chat_data: chatData,
+                        self_avatar: selfAvatar,
+                        other_avatar: otherAvatar
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    // 显示结果
+                    document.getElementById('resultImage').src = '/' + result.image_path;
+                    document.getElementById('downloadLink').href = '/' + result.image_path;
+                    document.getElementById('resultArea').style.display = 'block';
+
+                    // 更新步骤
+                    document.querySelectorAll('.step')[2].classList.add('active');
+
+                    showAlert('渲染完成！', 'success');
+                } else {
+                    showAlert('渲染失败: ' + result.error, 'error');
+                }
+            } catch (err) {
+                showAlert('请求失败: ' + err.message, 'error');
+            } finally {
+                document.getElementById('loading').classList.remove('active');
+            }
+        }
+
+        // 读取文件为Base64
+        function readFileAsBase64(inputId) {
+            return new Promise((resolve) => {
+                const input = document.getElementById(inputId);
+                if (input.files.length === 0) {
+                    resolve(null);
+                    return;
+                }
+
+                const reader = new FileReader();
+                reader.onload = (e) => resolve(e.target.result);
+                reader.readAsDataURL(input.files[0]);
+            });
+        }
+
+        // 显示提示
+        function showAlert(message, type) {
+            const alert = document.getElementById('alert');
+            alert.textContent = message;
+            alert.className = 'alert ' + type;
+
+            setTimeout(() => {
+                alert.className = 'alert';
+            }, 5000);
+        }
+    </script>
+</body>
+</html>

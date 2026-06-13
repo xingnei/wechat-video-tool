@@ -1,0 +1,6 @@
+# 微信聊天渲染器Web面板 - 依赖清单
+flask>=3.0.0                 # Web服务
+flask-cors>=4.0.0            # 跨域支持
+selenium>=4.15.0             # 浏览器自动化
+Pillow>=10.0.0               # 图像处理
+webdriver-manager>=4.0.0     # 自动管理ChromeDriver

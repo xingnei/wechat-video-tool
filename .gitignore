@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+*.egg-info/
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 输出文件
+wechat_ocr/output/
+wechat_renderer/output/
+wechat_renderer/uploads/
+*.mp4
+*.avi
+*.mov
+
+# 临时文件
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+
+# PaddleOCR模型缓存
+.paddleocr/

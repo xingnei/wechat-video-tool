@@ -1,0 +1,20 @@
+{
+  "name": "wxchat",
+  "version": "1.0.0",
+  "description": "",
+  "main": "main.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "electron": "electron .",
+    "build": "electron-packager ./ wxchat --platform=win32 --arch=x64 --out ./outApp --overwrite --icon=./favicon.ico --asar"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "electron": "^22.0.0"
+  },
+  "devDependencies": {
+    "electron-packager": "^17.1.1",
+    "electron-reloader": "^1.2.3"
+  }
+}
